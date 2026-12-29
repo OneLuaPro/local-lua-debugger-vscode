@@ -104,7 +104,11 @@ export namespace Debugger {
         pullFile = null;
     }
 
-    let skipNextBreak = false;
+    //An error that the debugger has shown already is seen again by its own message handlers on the way up. The error is
+    //remembered, not only the fact, because the program may catch it before it gets there.
+    let isErrorPending = false;
+    let pendingError: unknown;
+    let shownText: string | undefined; //last shown error with its position, to recognize it when it is raised again
 
     const enum HookType {
         Global = "global",
@@ -1030,25 +1034,58 @@ export namespace Debugger {
         return str;
     }
 
-    function breakForError(err: unknown, level: number, propagate: true): never;
-    function breakForError(err: unknown, level?: number, propagate?: false): void;
-    function breakForError(err: unknown, level?: number, propagate?: boolean) {
+    //Raise an error that was shown. The position is added here, so that the complete text is known.
+    function raiseError(err: unknown, level: number): never {
+        shownText = undefined;
+        if (type(err) === "string") {
+            const info = level > 0 ? debug.getinfo(level + 1, "Sl") : undefined;
+            if (info && info.currentline !== undefined && info.currentline > 0) {
+                err = `${info.short_src}:${info.currentline}: ${err}`;
+            }
+            const [position] = string.match(err as string, "^[^\r\n]+:%d+: ");
+            if (position) {
+                shownText = err as string;
+            }
+        }
+        isErrorPending = true;
+        pendingError = err;
+        return luaError(err as string, 0);
+    }
+
+    //Check if a message handler got the error that was shown last. Lua 5.5 replaces the error nil by a text.
+    function takePendingError(err: unknown) {
+        const isShown = isErrorPending && (pendingError === undefined || rawequal(pendingError, err));
+        isErrorPending = false;
+        pendingError = undefined;
+        return isShown;
+    }
+
+    //Also used as message handler of xpcall, so it must return the error: without a result the error is lost
+    //newErrorLevel: set if the program raises the error, level for its position (0: do not add a position)
+    function breakForError(err: unknown, level: number, propagate: true, newErrorLevel?: number): never;
+    function breakForError(err: unknown, level?: number, propagate?: false): unknown;
+    function breakForError(err: unknown, level?: number, propagate?: boolean, newErrorLevel?: number) {
         const message = mapSources(tostring(err));
         level = (level ?? 1) + 1;
 
-        if (skipNextBreak) {
-            skipNextBreak = false;
-
-        } else if (!inDebugBreak) {
+        const isShown = newErrorLevel === undefined
+            ? takePendingError(err)
+            : shownText !== undefined && err === shownText;
+        if (!isShown && !inDebugBreak) {
             const thread = getActiveThread();
             Send.debugBreak(message, "error", getThreadId(thread));
             debugBreak(thread, level);
         }
 
         if (propagate) {
-            skipNextBreak = true;
-            luaError(err as string, level);
+            raiseError(err, newErrorLevel === 0 ? 0 : level);
         }
+        return err;
+    }
+
+    //Raise an error again that was caught by the xpcall of the debugger. It already contains its position.
+    function rethrowError(err: unknown): never {
+        return raiseError(type(err) === "string" ? mapSources(err as string) : err, 0);
     }
 
     function registerThread(thread: LuaThread) {
@@ -1088,9 +1125,7 @@ export namespace Debugger {
                 if (results[0]) {
                     return table.unpack(results, 2);
                 } else {
-                    skipNextBreak = true;
-                    const message = mapSources(tostring(results[1]));
-                    return luaError(message, 2);
+                    return rethrowError(results[1]);
                 }
             }
             f = debugFunc;
@@ -1106,6 +1141,7 @@ export namespace Debugger {
     ): LuaMultiReturn<[true, ...unknown[]] | [false, string]> {
         const activeThread = getActiveThread();
         threadStackOffsets.set(activeThread, 1);
+        takePendingError(undefined); //caught by the program, otherwise it could not start a coroutine
         const results = luaCoroutineResume(thread, ...args);
         if (!results[0]) {
             breakForError(results[1], 2);
@@ -1120,6 +1156,7 @@ export namespace Debugger {
         function resumer(...args: unknown[]) {
             const activeThread = getActiveThread();
             threadStackOffsets.set(activeThread, 1);
+            takePendingError(undefined);
             const results = luaCoroutineResume(thread, ...args);
             if (!results[0]) {
                 breakForError(results[1], 2, true);
@@ -1144,11 +1181,10 @@ export namespace Debugger {
         }
         trace = mapSources(trace);
 
-        if (skipNextBreak) {
-            skipNextBreak = false;
-
         //Break if debugging globally and traceback was not called manually from scripts
-        } else if (hookStack[hookStack.length - 1] === HookType.Global) {
+        if (!takePendingError(isThread(threadOrMessage) ? messageOrLevel : threadOrMessage)
+            && hookStack[hookStack.length - 1] === HookType.Global
+        ) {
             const info = debug.getinfo(2, "S");
             if (info && info.what === "C") {
                 const thread = isThread(threadOrMessage) ? threadOrMessage : getActiveThread();
@@ -1162,13 +1198,13 @@ export namespace Debugger {
 
     //error replacement for catching errors
     function debuggerError(message: string, level?: number): never {
-        breakForError(message, (level ?? 1) + 1, true);
+        breakForError(message, math.max(level ?? 1, 1) + 1, true, level ?? 1);
     }
 
     function debuggerAssert(v: unknown, ...args: unknown[]) {
         if (!v) {
-            const message = args[0] !== undefined && args[0] || "assertion failed";
-            breakForError(message, 2, true);
+            const message = args[0] !== undefined && args[0] || "assertion failed!";
+            breakForError(message, 2, true, 1);
         }
         return $multi(v, ...args);
     }
@@ -1305,9 +1341,7 @@ export namespace Debugger {
         if (results[0]) {
             return table.unpack(results, 2);
         } else {
-            skipNextBreak = true;
-            const message = mapSources(tostring(results[1]));
-            return luaError(message, 2);
+            return rethrowError(results[1]);
         }
     }
 

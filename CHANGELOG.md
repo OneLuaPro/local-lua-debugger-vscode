@@ -1,5 +1,14 @@
 # Changelog
 
+## Version 0.4.1
+
+- fix: Errors of the main script and of coroutines reach the program unchanged. With Lua 5.5 their text was replaced by `<no error object>`, with older versions by `nil`, and tables were converted to strings (message handler based on [bilbosz/local-lua-debugger-vscode](https://github.com/bilbosz/local-lua-debugger-vscode))
+- fix: `error(message, 0)` no longer adds a position inside of the debugger, and `assert(false)` reports the original text `assertion failed!`
+- fix: The debugger stops at every raised error. After an error that `pcall` caught, it ignored the following ones. An error that is raised again with its position is still shown only once
+- fix: With Lua 5.5 the main thread is no longer listed twice
+- fix: The debugger is found when the environment variable `LUA_PATH_5_5` is set
+- build: Changed source files are compiled again in an existing build directory
+
 ## Version 0.4.0 (Third Generation Release)
 
 - feat: Added full support for Lua 5.5 (including 64-bit integers and new operators)

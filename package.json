@@ -1,7 +1,7 @@
 {
     "name": "oneluapro-local-lua-debugger",
     "publisher": "OneLuaPro",
-    "version": "0.4.0",
+    "version": "0.4.1",
     "description": "OneLuaPro Local Lua Debugger - simple Lua debugger with no dependencies - forked from https://github.com/tomblind/local-lua-debugger-vscode - merged from https://github.com/Ismoh/local-lua-debugger-vscode and others",
     "displayName": "OneLuaPro Local Lua Debugger",
     "icon": "resources/lua-logo-olp-dist-128x128.png",

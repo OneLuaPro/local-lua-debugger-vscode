@@ -277,6 +277,7 @@ export class LuaDebugSession extends LoggingDebugSession {
         this.updateLuaPath("LUA_PATH_5_2", processOptions.env, false);
         this.updateLuaPath("LUA_PATH_5_3", processOptions.env, false);
         this.updateLuaPath("LUA_PATH_5_4", processOptions.env, false);
+        this.updateLuaPath("LUA_PATH_5_5", processOptions.env, false);
         this.updateLuaPath("LUA_PATH", processOptions.env, true);
 
         //Launch process

@@ -53,11 +53,13 @@ add_custom_target(npm_install
 # ------------------------------------------------------------------------------
 # 2. npm build-debugger
 # Transpiles TypeScript to Lua
+file(GLOB DEBUGGER_SOURCES CONFIGURE_DEPENDS "${DEBUGGER_SRC}/debugger/*.ts")
 add_custom_command(
   OUTPUT "${DEBUGGER_SRC}/debugger/lldebugger.lua"
   COMMAND ${NPM_EXECUTABLE} run build-debugger
   WORKING_DIRECTORY "${DEBUGGER_SRC}"
   DEPENDS "${DEBUGGER_SRC}/node_modules/.package-lock.json"
+    ${DEBUGGER_SOURCES}
   COMMENT "Running npm build-debugger (transpiling)..."
   VERBATIM
 )
@@ -70,11 +72,13 @@ add_dependencies(npm_build_debugger npm_install)
 # ------------------------------------------------------------------------------
 # 3. npm build-extension
 # Transpiles TypeScript to JavaScript
+file(GLOB EXTENSION_SOURCES CONFIGURE_DEPENDS "${DEBUGGER_SRC}/extension/*.ts")
 add_custom_command(
   OUTPUT "${DEBUGGER_SRC}/extension/extension.js"
   COMMAND ${NPM_EXECUTABLE} run build-extension
   WORKING_DIRECTORY "${DEBUGGER_SRC}"
   DEPENDS "${DEBUGGER_SRC}/debugger/lldebugger.lua"
+    ${EXTENSION_SOURCES}
   COMMENT "Running npm build-extension (transpiling)..."
   VERBATIM
 )
